@@ -1,0 +1,29 @@
+services:
+  backend:
+    build: ./backend
+    container_name: estoque_ia_backend
+    ports:
+      - "8000:8000"
+    volumes:
+      # O banco fica em /data (volume persistente), separado do código da imagem.
+      - backend_data:/data
+    environment:
+      - SECRET_KEY=troque-esta-chave-em-producao
+      - DATABASE_URL=sqlite:////data/estoque_ia.db
+      # Para usar PostgreSQL em vez de SQLite, troque a linha acima por:
+      # - DATABASE_URL=postgresql+psycopg2://postgres:postgres@db:5432/estoque_ia
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # Endereço da API, visto a partir do NAVEGADOR (embutido na compilação).
+        VITE_API_URL: http://localhost:8000
+    container_name: estoque_ia_frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+
+volumes:
+  backend_data:
