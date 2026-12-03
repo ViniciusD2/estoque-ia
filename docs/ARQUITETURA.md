@@ -36,13 +36,14 @@ Entidades principais e relacionamentos (chave estrangeira → chave primária):
 
 - `usuarios` — autenticação e papel (admin/funcionário)
 - `categorias`, `fornecedores` — dimensões de apoio
-- `produtos` → `categoria_id` → `categorias.id`; `fornecedor_id` → `fornecedores.id`
+- `produtos` → `categoria_id` → `categorias.id`; `fornecedor_id` → `fornecedores.id`; inclui `prazo_entrega_dias` (lead time)
 - `vendas` → `usuario_id` → `usuarios.id`
 - `itens_venda` → `venda_id` → `vendas.id`; `produto_id` → `produtos.id`
 - `movimentacoes_estoque` → `produto_id` → `produtos.id`
 - `previsoes` → `produto_id` → `produtos.id`
 - `recomendacoes` → `produto_id` → `produtos.id`; `previsao_id` → `previsoes.id`
 - `alertas` → `produto_id` → `produtos.id`
+- `pedidos_reposicao` → `produto_id` → `produtos.id`; `recomendacao_id` → `recomendacoes.id` (opcional); status pendente/recebido/cancelado
 
 Todas as chaves estrangeiras têm integridade referencial garantida pelo ORM;
 os relacionamentos "um-para-muitos" (ex.: um produto tem muitas
@@ -60,35 +61,63 @@ movimentações) são mapeados via `relationship()` no SQLAlchemy.
 
 ## 4. Pipeline de Machine Learning
 
-Entrada: histórico de `itens_venda` unido com `vendas` (data) e `produtos`
-(preço de venda cadastrado, para detectar promoções).
+Entrada: histórico de `itens_venda` unido com `vendas` (data). O pipeline usa
+**apenas a quantidade vendida por dia** e o calendário; nenhuma informação do
+próprio dia previsto entra nas variáveis (ver "Sem vazamento", abaixo).
 
 Etapas (`app/ml/pipeline.py` → `app/ml/features.py` → `app/ml/models_ml.py`):
 
-1. **Construção da série diária** por produto, preenchendo dias sem venda
-   com quantidade zero (essencial para uma série temporal correta).
-2. **Feature engineering**: dia da semana, mês, indicador de fim de semana,
-   médias móveis (7/14/30 dias), defasagens (*lags* de 1 e 7 dias), índice
-   de tendência (posição sequencial no tempo) e indicador de promoção
-   (proxy: preço praticado abaixo do preço de venda cadastrado).
-3. **Treino e avaliação de 3 modelos**, com separação **temporal** (não
-   aleatória) entre treino e teste, para evitar vazamento de dados:
-   - **Média Móvel** (baseline ingênuo, previsão *walk-forward*);
-   - **Regressão Linear** (`sklearn.linear_model.LinearRegression`);
-   - **Random Forest** (`sklearn.ensemble.RandomForestRegressor`,
-     200 árvores, profundidade máxima 6).
-4. **Métricas de avaliação**: MAE, RMSE e MAPE (o MAPE ignora dias com
-   venda real igual a zero, para evitar divisão por zero).
-5. **Seleção do melhor modelo**: o de menor MAE é marcado como
-   `melhor_modelo = true` e usado para calcular a recomendação de reposição.
-6. **Recomendação de reposição**: quantidade recomendada = demanda prevista
-   no horizonte + estoque de segurança (7 dias de venda média) − estoque
-   atual (nunca negativa).
-7. **Classificação de risco**: com base em "dias até a ruptura" no ritmo
-   atual de vendas (≤ 7 dias = alto, ≤ 15 dias = médio, acima = baixo).
-8. **Geração de alertas**: regras determinísticas aplicadas sobre o
-   resultado (estoque crítico, estoque baixo, previsão de ruptura,
-   baixa movimentação, estoque adequado).
+1. **Série diária** por produto, preenchendo dias sem venda com zero.
+2. **Variáveis (sem vazamento)**: dia da semana, mês, fim de semana, médias
+   móveis de 7/14/30 dias **anteriores** ao dia, vendas de 1 e 7 dias antes e
+   índice de tendência. A variável "promoção" (preço do próprio dia) foi
+   removida por vazar informação.
+3. **Três modelos**: média móvel de 14 dias (linha de base), regressão linear
+   e Random Forest (200 árvores, profundidade 6).
+4. **Previsão multipasso recursiva para todos os modelos**: a partir de uma
+   origem, prevê 14 dias seguidos usando só dados anteriores à origem; cada
+   passo realimenta a própria previsão.
+5. **Avaliação walk-forward com seleção aninhada no tempo** (séries com ≥ 90
+   dias): duas janelas de VALIDAÇÃO escolhem o modelo (menor MAE) e duas
+   janelas de TESTE, posteriores e disjuntas, fornecem o erro exibido
+   (MAE, RMSE, MAPE e WAPE). Com histórico curto o sistema usa uma única
+   janela e sinaliza `avaliacao_aninhada = false`.
+6. **Previsão operacional**: o modelo escolhido, retreinado em toda a série,
+   prevê `prazo de entrega + 30 dias` de forma multipasso (não é mais uma
+   extrapolação constante).
+7. **Reposição com prazo de entrega** (`calcular_reposicao`):
+
+   | símbolo | significado |
+   |---|---|
+   | μ | demanda diária prevista (média da previsão multipasso) |
+   | L | prazo de entrega do produto (cadastro), em dias |
+   | R | cobertura desejada (padrão 30 dias) |
+   | σ | desvio-padrão da demanda diária nos últimos 60 dias |
+   | z | quantil do nível de serviço (95% → 1,645) |
+
+   - estoque de segurança `SS = z · σ · √L` (por item, não mais 7 dias fixos);
+   - ponto de pedido `PP = μ · L + SS`;
+   - nível-alvo `S = demanda prevista em (L + R) dias + SS`;
+   - quantidade recomendada `Q = máx(0, S − estoque atual)`;
+   - dias até a ruptura `DR = estoque atual / μ`.
+8. **Risco**: alto se `DR ≤ máx(7, L)`; médio se `DR ≤ máx(15, L + 7)`; baixo
+   caso contrário (o estoque tem de durar mais que o prazo de entrega).
+9. **Alertas** (regras determinísticas): estoque crítico (zerado), estoque
+   baixo (≤ mínimo), previsão de ruptura (`DR ≤ máx(7, L)`), ponto de pedido
+   atingido, estoque adequado e baixa movimentação.
+10. **Pedido de reposição** (`/pedidos`): criado a partir da recomendação; o
+    estoque só aumenta quando o pedido é **recebido** (gera uma `entrada`).
+
+### Sem vazamento: como é garantido
+
+- `tests/test_ml.py::test_features_nao_usam_o_proprio_dia` altera a venda do
+  dia *t* e verifica que as variáveis de *t* não mudam.
+- `test_multipasso_nao_usa_valores_futuros` altera os dados posteriores à
+  origem e verifica que a previsão não muda.
+- `test_features_vetorizadas_coincidem_com_versao_recursiva` garante que o
+  treino e a previsão recursiva usam exatamente as mesmas variáveis.
+
+O efeito da correção, medido nos mesmos dados, está em `docs/EXPERIMENTO.md`.
 
 ## 5. Segurança
 

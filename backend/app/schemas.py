@@ -7,7 +7,8 @@ from typing import Optional, List
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
 from app.models import (
-    PapelUsuario, TipoMovimentacao, MetodoPrevisao, NivelRisco, SeveridadeAlerta
+    PapelUsuario, TipoMovimentacao, MetodoPrevisao, NivelRisco, SeveridadeAlerta,
+    StatusPedido,
 )
 
 
@@ -73,6 +74,7 @@ class ProdutoCreate(BaseModel):
     estoque_atual: int = Field(ge=0, default=0)
     estoque_minimo: int = Field(ge=0, default=0)
     estoque_maximo: int = Field(ge=0, default=0)
+    prazo_entrega_dias: int = Field(ge=0, le=180, default=3)
 
 
 class ProdutoUpdate(BaseModel):
@@ -83,6 +85,7 @@ class ProdutoUpdate(BaseModel):
     preco_venda: Optional[float] = None
     estoque_minimo: Optional[int] = None
     estoque_maximo: Optional[int] = None
+    prazo_entrega_dias: Optional[int] = Field(default=None, ge=0, le=180)
     ativo: Optional[bool] = None
 
 
@@ -98,6 +101,7 @@ class ProdutoOut(BaseModel):
     estoque_atual: int
     estoque_minimo: int
     estoque_maximo: int
+    prazo_entrega_dias: int = 3
     ativo: bool
     criado_em: datetime
 
@@ -110,6 +114,8 @@ class ItemVendaCreate(BaseModel):
 
 class VendaCreate(BaseModel):
     itens: List[ItemVendaCreate]
+    # Opcional: data da venda (permite lançar vendas de dias anteriores, nunca futuras)
+    data_hora: Optional[datetime] = None
 
 
 class ItemVendaOut(BaseModel):
@@ -159,6 +165,9 @@ class PrevisaoOut(BaseModel):
     mae: Optional[float]
     rmse: Optional[float]
     mape: Optional[float]
+    wape: Optional[float] = None
+    mae_validacao: Optional[float] = None
+    avaliacao_aninhada: bool = False
     melhor_modelo: bool
     gerado_em: datetime
 
@@ -175,6 +184,10 @@ class RecomendacaoOut(BaseModel):
     dias_ate_ruptura: Optional[float]
     risco: NivelRisco
     quantidade_recomendada: int
+    prazo_entrega_dias: int = 3
+    ponto_de_pedido: int = 0
+    desvio_demanda: Optional[float] = None
+    nivel_servico: float = 0.95
     gerado_em: datetime
 
 
@@ -202,3 +215,23 @@ class DashboardResumo(BaseModel):
     produtos_mais_vendidos: List[dict]
     produtos_menos_vendidos: List[dict]
     alertas_recentes: List[AlertaOut]
+
+
+# ---------- Pedido de reposição ----------
+class PedidoCreate(BaseModel):
+    produto_id: int
+    quantidade: int = Field(gt=0)
+    recomendacao_id: Optional[int] = None
+    observacao: Optional[str] = Field(default=None, max_length=255)
+
+
+class PedidoOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    produto_id: int
+    recomendacao_id: Optional[int]
+    quantidade: int
+    status: StatusPedido
+    observacao: Optional[str]
+    criado_em: datetime
+    recebido_em: Optional[datetime]

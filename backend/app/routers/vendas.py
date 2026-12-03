@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -27,7 +27,12 @@ def registrar_venda(
     if not dados.itens:
         raise HTTPException(400, "A venda precisa ter ao menos um item")
 
-    venda = models.Venda(usuario_id=usuario.id, data_hora=datetime.utcnow(), valor_total=0.0)
+    data_venda = dados.data_hora or datetime.utcnow()
+    if data_venda.tzinfo is not None:  # normaliza para UTC sem fuso (padrão do banco)
+        data_venda = data_venda.astimezone(timezone.utc).replace(tzinfo=None)
+    if data_venda > datetime.utcnow() + timedelta(minutes=5):
+        raise HTTPException(400, "A data da venda não pode estar no futuro")
+    venda = models.Venda(usuario_id=usuario.id, data_hora=data_venda, valor_total=0.0)
     db.add(venda)
     db.flush()
 
@@ -57,6 +62,7 @@ def registrar_venda(
         db.add(models.MovimentacaoEstoque(
             produto_id=produto.id, tipo=models.TipoMovimentacao.SAIDA,
             quantidade=item.quantidade, motivo=f"Venda #{venda.id}",
+            data_hora=data_venda,
         ))
 
     venda.valor_total = valor_total

@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import Base, engine
-from app.routers import auth, produtos, vendas, estoque, previsoes, dashboard, relatorios
+from app.routers import auth, produtos, vendas, estoque, previsoes, dashboard, relatorios, pedidos
 
 # Cria as tabelas automaticamente se não existirem (para demonstração/dev;
 # em produção, use Alembic para migrations versionadas).
@@ -40,6 +40,7 @@ app.include_router(produtos.router_forn)
 app.include_router(vendas.router)
 app.include_router(estoque.router)
 app.include_router(previsoes.router)
+app.include_router(pedidos.router)
 app.include_router(dashboard.router)
 app.include_router(relatorios.router)
 

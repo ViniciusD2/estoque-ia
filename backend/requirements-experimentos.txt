@@ -1,0 +1,3 @@
+# Experimentos e figuras (scipy já é dependência do scikit-learn)
+matplotlib>=3.8
+scipy>=1.11

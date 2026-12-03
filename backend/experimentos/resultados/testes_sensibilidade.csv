@@ -1,0 +1,6 @@
+modelo,base,n_series,n_empates,dif_media,ic95_inf,ic95_sup,mediana_dif,pct_series_melhor,p_wilcoxon,regime,metrica
+random_forest,media_movel,160,0,-1.3186,-2.2804,-0.4198,-0.6491,59.3750,0.0089,todos,wape_pp
+regressao_linear,media_movel,160,0,-2.2133,-3.1491,-1.3601,-1.2250,70.0000,0.0000,todos,wape_pp
+regressao_linear,media_movel,10,0,-0.0795,-0.1076,-0.0559,-0.0695,100.0000,0.0020,agregado_semente_regime,mae
+random_forest,media_movel,10,0,-0.0663,-0.0950,-0.0387,-0.0593,100.0000,0.0020,agregado_semente_regime,mae
+selecao_validacao,media_movel,10,0,-0.0628,-0.0867,-0.0420,-0.0480,100.0000,0.0020,agregado_semente_regime,mae

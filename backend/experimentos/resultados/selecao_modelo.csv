@@ -1,0 +1,7 @@
+,valor
+pct_selecao_acertou_melhor_no_teste,41.250
+mae_selecao,0.837
+mae_oraculo,0.783
+pct_escolhido_media_movel,30.000
+pct_escolhido_regressao_linear,35.000
+pct_escolhido_random_forest,35.000

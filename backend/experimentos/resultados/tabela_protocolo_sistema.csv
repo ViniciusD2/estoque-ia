@@ -1,0 +1,13 @@
+regime,modelo,mae_medio,mae_dp,rmse_medio,wape_medio,wape_mediano,wape_q1,wape_q3,mape_medio,n_series
+baixo_volume,media_movel,0.448,0.257,0.576,28.793,25.034,18.852,32.504,25.595,80
+baixo_volume,random_forest,0.425,0.199,0.546,27.541,23.904,19.729,29.840,24.959,80
+baixo_volume,regressao_linear,0.399,0.205,0.523,25.592,21.965,18.575,27.472,22.984,80
+baixo_volume,selecao_validacao,0.407,0.216,0.536,25.711,22.832,18.527,26.969,23.369,80
+normal,media_movel,1.351,0.759,1.674,24.021,23.305,21.484,27.197,27.502,80
+normal,random_forest,1.241,0.635,1.541,22.636,22.147,19.317,25.971,25.679,80
+normal,regressao_linear,1.241,0.606,1.536,22.796,22.268,19.582,25.415,26.020,80
+normal,selecao_validacao,1.266,0.647,1.563,23.048,22.538,20.060,25.563,26.186,80
+todos,media_movel,0.899,0.724,1.125,26.407,24.085,20.847,28.708,26.549,160
+todos,random_forest,0.833,0.622,1.044,25.089,22.919,19.398,27.449,25.319,160
+todos,regressao_linear,0.820,0.618,1.030,24.194,22.021,19.134,26.350,24.502,160
+todos,selecao_validacao,0.837,0.646,1.050,24.379,22.694,19.421,26.412,24.777,160

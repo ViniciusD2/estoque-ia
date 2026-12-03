@@ -1,0 +1,10 @@
+condicao,modelo,mae,rmse,mape,n
+A_legado_com_vazamento,media_movel,0.854,1.038,27.195,160
+A_legado_com_vazamento,random_forest,0.713,0.871,22.419,160
+A_legado_com_vazamento,regressao_linear,0.677,0.828,21.032,160
+B_corrigido_1passo,media_movel,0.854,1.038,27.195,160
+B_corrigido_1passo,random_forest,0.817,0.996,26.827,160
+B_corrigido_1passo,regressao_linear,0.768,0.950,24.050,160
+C_protocolo_novo_multipasso,media_movel,0.899,1.125,26.549,160
+C_protocolo_novo_multipasso,random_forest,0.833,1.044,25.319,160
+C_protocolo_novo_multipasso,regressao_linear,0.820,1.030,24.502,160

@@ -1,0 +1,7 @@
+modelo,base,n_series,n_empates,dif_media,ic95_inf,ic95_sup,mediana_dif,pct_series_melhor,p_wilcoxon,condicao
+random_forest,media_movel,160,0,-0.1415,-0.1869,-0.1005,-0.0776,75.0000,0.0000,A_legado_com_vazamento
+regressao_linear,media_movel,160,0,-0.1778,-0.2280,-0.1343,-0.0940,78.7500,0.0000,A_legado_com_vazamento
+random_forest,media_movel,160,0,-0.0378,-0.0738,-0.0058,0.0021,49.3750,0.4194,B_corrigido_1passo
+regressao_linear,media_movel,160,0,-0.0867,-0.1268,-0.0476,-0.0410,61.2500,0.0000,B_corrigido_1passo
+random_forest,media_movel,160,0,-0.0663,-0.0946,-0.0418,-0.0170,59.3750,0.0000,C_protocolo_novo_multipasso
+regressao_linear,media_movel,160,0,-0.0795,-0.1105,-0.0512,-0.0457,70.0000,0.0000,C_protocolo_novo_multipasso

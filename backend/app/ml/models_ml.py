@@ -1,173 +1,211 @@
 """
-Modelos de previsão de demanda.
+Modelos de previsão de demanda e avaliação temporal.
 
-Implementa e compara três abordagens, da mais simples à mais robusta,
-conforme exigido no escopo acadêmico do projeto:
+Três modelos, da linha de base ao mais flexível:
+1. Média móvel (14 dias) — linha de base.
+2. Regressão linear sobre as variáveis de features.py.
+3. Random Forest (200 árvores, profundidade 6).
 
-1. Média Móvel (baseline ingênuo) — usa a média das últimas N vendas
-   diárias como previsão constante para os próximos dias.
-2. Regressão Linear — modelo linear sobre as features temporais,
-   captura tendência simples.
-3. Random Forest Regressor — modelo de ensemble não-linear, captura
-   interações entre features (dia da semana, sazonalidade, lags etc.).
+DESENHO DA AVALIAÇÃO (corrige as falhas apontadas no parecer):
+- Todos os modelos são avaliados da MESMA forma: previsão MULTIPASSO
+  RECURSIVA de H_AVALIACAO dias a partir de uma "origem" (só dados anteriores
+  à origem; os dias seguintes são previstos usando as próprias previsões).
+- A avaliação usa janelas deslizantes (walk-forward, origem expansível) em
+  várias origens, e não uma única janela de teste.
+- A SELEÇÃO do melhor modelo é feita em origens de VALIDAÇÃO e o erro
+  reportado vem de origens de TESTE posteriores e distintas (seleção
+  aninhada no tempo), evitando que o erro reportado seja o do critério de
+  escolha.
+- As variáveis não usam informação do dia previsto (ver features.py).
 
-Avaliação: divisão TEMPORAL (não aleatória) em treino/teste, já que
-séries temporais não podem ser embaralhadas sem gerar vazamento de
-dados (data leakage). As métricas calculadas são MAE, RMSE e MAPE.
-
-IMPORTANTE (honestidade científica): os coeficientes e métricas aqui
-gerados refletem o comportamento real dos algoritmos sobre os dados
-fornecidos. Quando os dados são sintéticos (ver app/seed.py), isso é
-identificado explicitamente na origem dos dados e deve ser citado como
-tal em qualquer relatório ou artigo científico derivado deste projeto.
+Os dados do projeto são sintéticos (ver app/seed.py); qualquer conclusão
+vale para esses dados.
 """
 from __future__ import annotations
-from dataclasses import dataclass
-from typing import Optional
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LinearRegression
 from sklearn.ensemble import RandomForestRegressor
-from sklearn.metrics import mean_absolute_error, mean_squared_error
 
-from app.ml.features import COLUNAS_FEATURES, construir_serie_diaria, gerar_features
+from app.ml.features import (
+    COLUNAS_FEATURES, LINHAS_AQUECIMENTO, construir_serie_diaria,
+    gerar_features, features_de_historico,
+)
 
-TAMANHO_TESTE_DIAS = 14  # janela de teste (holdout) ao final da série
-MIN_DIAS_PARA_ML = 21    # mínimo de histórico para treinar regressão/RF com confiança
+H_AVALIACAO = 14          # horizonte (dias) de cada janela de avaliação
+JANELA_MEDIA_MOVEL = 14
+MIN_DIAS_PARA_ML = 35     # histórico mínimo para treinar regressão/RF
+MIN_DIAS_ANINHADA = 90    # histórico mínimo para validação + teste separados
+N_ORIGENS_VALIDACAO = 2
+N_ORIGENS_TESTE = 2
+METODOS = ("media_movel", "regressao_linear", "random_forest")
 
 
 @dataclass
 class ResultadoPrevisao:
     metodo: str
-    valor_previsto_periodo: float   # soma prevista para o horizonte solicitado
+    valor_previsto_periodo: float      # soma prevista no horizonte operacional
     media_diaria_prevista: float
-    mae: Optional[float]
-    rmse: Optional[float]
-    mape: Optional[float]
+    mae: Optional[float] = None        # erro nas origens de TESTE
+    rmse: Optional[float] = None
+    mape: Optional[float] = None
+    wape: Optional[float] = None       # sum|e| / sum(y): robusto a séries com zeros
+    mae_validacao: Optional[float] = None   # critério usado na seleção
     melhor_modelo: bool = False
+    avaliacao_aninhada: bool = False   # True se validação e teste foram separados
 
 
-def _mape(y_true: np.ndarray, y_pred: np.ndarray) -> Optional[float]:
-    """MAPE ignorando dias com venda real igual a zero (para evitar divisão por zero)."""
-    mask = y_true != 0
-    if mask.sum() == 0:
-        return None
-    return float(np.mean(np.abs((y_true[mask] - y_pred[mask]) / y_true[mask])) * 100)
+# ---------------------------------------------------------------- métricas
+def calcular_metricas(y: np.ndarray, p: np.ndarray) -> dict:
+    y = np.asarray(y, dtype=float); p = np.asarray(p, dtype=float)
+    e = np.abs(y - p)
+    mask = y != 0
+    return {
+        "mae": float(e.mean()),
+        "rmse": float(np.sqrt(((y - p) ** 2).mean())),
+        "mape": float(np.mean(e[mask] / y[mask]) * 100) if mask.any() else None,
+        "wape": float(e.sum() / y.sum() * 100) if y.sum() > 0 else None,
+    }
 
 
-def prever_media_movel(df_features: pd.DataFrame, horizonte_dias: int, janela: int = 14) -> ResultadoPrevisao:
-    """Baseline: previsão = média das últimas `janela` observações reais."""
-    serie = df_features["quantidade"].values
-    if len(serie) < TAMANHO_TESTE_DIAS + 5:
-        media = float(np.mean(serie)) if len(serie) else 0.0
-        return ResultadoPrevisao("media_movel", media * horizonte_dias, media, None, None, None)
-
-    treino = serie[:-TAMANHO_TESTE_DIAS]
-    teste = serie[-TAMANHO_TESTE_DIAS:]
-
-    # Previsão "andando" no tempo: a cada passo do teste, usa a média móvel
-    # das últimas `janela` observações disponíveis até aquele ponto.
-    historico = list(treino)
-    preds = []
-    for _ in teste:
-        janela_dados = historico[-janela:] if len(historico) >= janela else historico
-        pred = np.mean(janela_dados) if janela_dados else 0.0
-        preds.append(pred)
-        historico.append(pred)  # walk-forward sem usar o valor real (avaliação honesta)
-
-    preds = np.array(preds)
-    mae = float(mean_absolute_error(teste, preds))
-    rmse = float(np.sqrt(mean_squared_error(teste, preds)))
-    mape = _mape(teste, preds)
-
-    media_final = float(np.mean(serie[-janela:]))
-    return ResultadoPrevisao("media_movel", media_final * horizonte_dias, media_final, mae, rmse, mape)
+# ------------------------------------------------------- modelos (fábrica)
+def _criar_modelo(metodo: str):
+    if metodo == "regressao_linear":
+        return LinearRegression()
+    if metodo == "random_forest":
+        return RandomForestRegressor(n_estimators=200, max_depth=6,
+                                     random_state=42, min_samples_leaf=2, n_jobs=1)
+    raise ValueError(metodo)
 
 
-def _preparar_xy(df_features: pd.DataFrame):
-    X = df_features[COLUNAS_FEATURES].values
-    y = df_features["quantidade"].values
-    return X, y
+def _treinar(metodo: str, datas: pd.DatetimeIndex, y: np.ndarray):
+    """Treina o modelo supervisionado só com dados de `datas`/`y` (passado)."""
+    diario = pd.DataFrame({"data": datas, "quantidade": y})
+    f = gerar_features(diario).iloc[LINHAS_AQUECIMENTO:].dropna()
+    modelo = _criar_modelo(metodo)
+    modelo.fit(f[COLUNAS_FEATURES].values, f["quantidade"].values)
+    return modelo
 
 
-def prever_regressao_linear(df_features: pd.DataFrame, horizonte_dias: int) -> ResultadoPrevisao:
-    if len(df_features) < MIN_DIAS_PARA_ML:
-        return ResultadoPrevisao("regressao_linear", 0.0, 0.0, None, None, None)
-
-    X, y = _preparar_xy(df_features)
-    X_treino, X_teste = X[:-TAMANHO_TESTE_DIAS], X[-TAMANHO_TESTE_DIAS:]
-    y_treino, y_teste = y[:-TAMANHO_TESTE_DIAS], y[-TAMANHO_TESTE_DIAS:]
-
-    modelo = LinearRegression()
-    modelo.fit(X_treino, y_treino)
-    preds_teste = np.clip(modelo.predict(X_teste), 0, None)
-
-    mae = float(mean_absolute_error(y_teste, preds_teste))
-    rmse = float(np.sqrt(mean_squared_error(y_teste, preds_teste)))
-    mape = _mape(y_teste, preds_teste)
-
-    # Retreina com todos os dados disponíveis para gerar a previsão futura real
-    modelo_final = LinearRegression().fit(X, y)
-    ultima_linha = df_features[COLUNAS_FEATURES].iloc[[-1]].values
-    pred_diaria = float(max(modelo_final.predict(ultima_linha)[0], 0))
-
-    return ResultadoPrevisao("regressao_linear", pred_diaria * horizonte_dias, pred_diaria, mae, rmse, mape)
-
-
-def prever_random_forest(df_features: pd.DataFrame, horizonte_dias: int) -> ResultadoPrevisao:
-    if len(df_features) < MIN_DIAS_PARA_ML:
-        return ResultadoPrevisao("random_forest", 0.0, 0.0, None, None, None)
-
-    X, y = _preparar_xy(df_features)
-    X_treino, X_teste = X[:-TAMANHO_TESTE_DIAS], X[-TAMANHO_TESTE_DIAS:]
-    y_treino, y_teste = y[:-TAMANHO_TESTE_DIAS], y[-TAMANHO_TESTE_DIAS:]
-
-    modelo = RandomForestRegressor(
-        n_estimators=200, max_depth=6, random_state=42, min_samples_leaf=2
-    )
-    modelo.fit(X_treino, y_treino)
-    preds_teste = np.clip(modelo.predict(X_teste), 0, None)
-
-    mae = float(mean_absolute_error(y_teste, preds_teste))
-    rmse = float(np.sqrt(mean_squared_error(y_teste, preds_teste)))
-    mape = _mape(y_teste, preds_teste)
-
-    modelo_final = RandomForestRegressor(
-        n_estimators=200, max_depth=6, random_state=42, min_samples_leaf=2
-    ).fit(X, y)
-    ultima_linha = df_features[COLUNAS_FEATURES].iloc[[-1]].values
-    pred_diaria = float(max(modelo_final.predict(ultima_linha)[0], 0))
-
-    return ResultadoPrevisao("random_forest", pred_diaria * horizonte_dias, pred_diaria, mae, rmse, mape)
-
-
-def gerar_previsoes_produto(vendas_df: pd.DataFrame, produto_id: int, horizonte_dias: int = 30):
+def prever_multipasso(metodo: str, datas: pd.DatetimeIndex, y: np.ndarray, horizonte: int,
+                      modelo=None) -> np.ndarray:
     """
-    Executa o pipeline completo para um produto: monta a série diária,
-    gera as features e roda os três modelos, retornando a lista de
-    resultados e indicando qual obteve o menor MAE (melhor modelo).
+    Previsão recursiva de `horizonte` dias após o fim de `y`. Nenhum valor
+    real posterior à origem é usado: cada passo realimenta a própria previsão.
+    """
+    y = np.asarray(y, dtype=float)
+    hist = list(y)
+    ultimo = pd.Timestamp(datas[-1])
+    if metodo == "media_movel":
+        preds = []
+        for _ in range(horizonte):
+            p = float(np.mean(hist[-JANELA_MEDIA_MOVEL:])) if hist else 0.0
+            preds.append(p); hist.append(p)
+        return np.array(preds)
+    if modelo is None:
+        modelo = _treinar(metodo, datas, y)
+    preds = []
+    for k in range(1, horizonte + 1):
+        data = ultimo + pd.Timedelta(days=k)
+        x = features_de_historico(hist, data, len(hist))
+        p = float(max(modelo.predict(np.array([x]))[0], 0.0))
+        preds.append(p); hist.append(p)
+    return np.array(preds)
+
+
+# --------------------------------------------------- avaliação walk-forward
+def avaliar_origem(metodo: str, datas: pd.DatetimeIndex, y: np.ndarray,
+                   origem: int, horizonte: int = H_AVALIACAO):
+    """Treina com y[:origem] e prevê y[origem:origem+horizonte]. Devolve (real, previsto)."""
+    real = y[origem:origem + horizonte]
+    prev = prever_multipasso(metodo, datas[:origem], y[:origem], len(real))
+    return real, prev
+
+
+def definir_origens(n: int, horizonte: int = H_AVALIACAO):
+    """
+    Devolve (origens_validacao, origens_teste, aninhada). Com histórico longo,
+    as origens de teste são as últimas janelas disjuntas e as de validação as
+    imediatamente anteriores. Com histórico curto, usa-se um único holdout
+    (validação = teste), o que é sinalizado em `aninhada=False`.
+    """
+    if n >= MIN_DIAS_ANINHADA:
+        teste = [n - horizonte * k for k in range(N_ORIGENS_TESTE, 0, -1)]
+        val = [teste[0] - horizonte * k for k in range(N_ORIGENS_VALIDACAO, 0, -1)]
+        return val, teste, True
+    if n >= MIN_DIAS_PARA_ML + horizonte:
+        o = [n - horizonte]
+        return o, o, False
+    return [], [], False
+
+
+def _erros_em_origens(metodo, datas, y, origens, horizonte):
+    reais, prevs = [], []
+    for o in origens:
+        r, p = avaliar_origem(metodo, datas, y, o, horizonte)
+        reais.append(r); prevs.append(p)
+    return np.concatenate(reais), np.concatenate(prevs)
+
+
+def avaliar_modelos(datas: pd.DatetimeIndex, y: np.ndarray, horizonte: int = H_AVALIACAO) -> Dict[str, dict]:
+    """
+    Para cada modelo devolve {'validacao': métricas, 'teste': métricas}.
+    Vazio se o histórico for curto demais.
+    """
+    val, teste, aninhada = definir_origens(len(y), horizonte)
+    if not teste:
+        return {}
+    saida = {}
+    for m in METODOS:
+        rv, pv = _erros_em_origens(m, datas, y, val, horizonte) if aninhada else (None, None)
+        rt, pt = _erros_em_origens(m, datas, y, teste, horizonte)
+        saida[m] = {
+            "validacao": calcular_metricas(rv, pv) if aninhada else calcular_metricas(rt, pt),
+            "teste": calcular_metricas(rt, pt),
+            "aninhada": aninhada,
+        }
+    return saida
+
+
+def escolher_modelo(avaliacao: Dict[str, dict]) -> Optional[str]:
+    """Seleciona pelo menor MAE de VALIDAÇÃO (desempate: ordem de simplicidade)."""
+    if not avaliacao:
+        return None
+    return min(METODOS, key=lambda m: (avaliacao[m]["validacao"]["mae"], METODOS.index(m)))
+
+
+# ------------------------------------------------------------- produto
+def gerar_previsoes_produto(vendas_df: pd.DataFrame, produto_id: int, horizonte_dias: int = 30,
+                            h_avaliacao: int = H_AVALIACAO) -> List[ResultadoPrevisao]:
+    """
+    Pipeline completo para um produto: série diária -> avaliação walk-forward
+    dos três modelos -> seleção em validação -> previsão MULTIPASSO do
+    horizonte operacional com cada modelo retreinado em toda a série.
     """
     diario = construir_serie_diaria(vendas_df, produto_id)
     if diario.empty:
         return []
+    datas = pd.DatetimeIndex(diario["data"])
+    y = diario["quantidade"].values.astype(float)
 
-    df_features = gerar_features(diario)
+    avaliacao = avaliar_modelos(datas, y, h_avaliacao)
+    escolhido = escolher_modelo(avaliacao)
 
-    resultados = [
-        prever_media_movel(df_features, horizonte_dias),
-        prever_regressao_linear(df_features, horizonte_dias),
-        prever_random_forest(df_features, horizonte_dias),
-    ]
-
-    # Define o melhor modelo pelo menor MAE entre os que puderam ser avaliados
-    avaliaveis = [r for r in resultados if r.mae is not None]
-    if avaliaveis:
-        melhor = min(avaliaveis, key=lambda r: r.mae)
-        for r in resultados:
-            r.melhor_modelo = (r is melhor)
-    else:
-        for r in resultados:
-            r.melhor_modelo = False
-
+    resultados: List[ResultadoPrevisao] = []
+    for m in METODOS:
+        if m != "media_movel" and len(y) < MIN_DIAS_PARA_ML:
+            resultados.append(ResultadoPrevisao(m, 0.0, 0.0))
+            continue
+        prev = prever_multipasso(m, datas, y, horizonte_dias)
+        r = ResultadoPrevisao(m, float(prev.sum()), float(prev.mean()))
+        if m in avaliacao:
+            t = avaliacao[m]["teste"]
+            r.mae, r.rmse, r.mape, r.wape = t["mae"], t["rmse"], t["mape"], t["wape"]
+            r.mae_validacao = avaliacao[m]["validacao"]["mae"]
+            r.avaliacao_aninhada = avaliacao[m]["aninhada"]
+        r.melhor_modelo = (m == escolhido)
+        resultados.append(r)
     return resultados

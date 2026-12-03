@@ -81,14 +81,14 @@ npm run dev                     # http://localhost:5173
 Para recompilar a interface após alterar o código: `cd frontend && npm run build`
 (o resultado vai para `frontend/dist`, que é o que o `iniciar.py` serve).
 
-**Testes automatizados:** `cd backend && pytest app/tests -v` (16 testes).
+**Testes automatizados:** `cd backend && pytest app/tests -v` (31 testes).
 
 ---
 
 ## Roteiro de demonstração (≈ 5 minutos)
 
 1. **Painel:** mostre a faixa de situação do estoque (1 produto sem estoque, 2 abaixo do mínimo) e a lista **"Repor primeiro"**, que vem da IA.
-2. **Previsão e reposição:** clique em uma linha para abrir a **comparação dos três modelos** (média móvel, regressão linear e Random Forest) com MAE, RMSE e MAPE. O modelo de menor erro é o escolhido automaticamente. Depois clique em **Gerar previsões agora**.
+2. **Previsão e reposição:** clique em uma linha para abrir a **comparação dos três modelos** (média móvel, regressão linear e Random Forest) com MAE, RMSE, MAPE e WAPE, prazo de entrega, estoque de segurança e ponto de pedido. O modelo escolhido é o de menor erro nas janelas de validação. Clique em **Criar pedido** e depois, em **Pedidos de reposição**, em **Receber** para o estoque subir. Depois, **Gerar previsões agora**.
 3. **Vendas → Registrar venda:** venda um produto e volte ao painel para ver o estoque baixar.
 4. **Estoque → Nova movimentação:** registre uma *Perda* ou *Ajuste* e mostre a situação mudar para amarelo/vermelho.
 5. **Alertas:** mostre o contador no menu e o botão *Marcar como lido*.
@@ -97,3 +97,5 @@ Para recompilar a interface após alterar o código: `cd frontend && npm run bui
 
 **Importante sobre os dados:** as vendas são **simuladas** (ver `backend/app/seed.py` e `docs/ARTIGO_CIENTIFICO.md`).
 Os erros MAE/RMSE/MAPE refletem o comportamento dos algoritmos sobre dados sintéticos, não sobre uma empresa real.
+
+O roteiro completo, ponta a ponta (com datas de venda anteriores e reinício do sistema), está em `docs/ROTEIRO_DEMONSTRACAO.md`.

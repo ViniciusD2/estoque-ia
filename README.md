@@ -14,22 +14,22 @@ automaticamente a quantidade de reposição.
 | Camada | Tecnologia |
 |---|---|
 | Frontend | React 19 + TypeScript + Vite + Tailwind CSS v4 + Recharts |
-| Backend / API | Python 3.12 + FastAPI + SQLAlchemy 2 |
+| Backend / API | Python 3.10–3.13 + FastAPI + SQLAlchemy 2 |
 | Banco de dados | SQLite (padrão, zero configuração) — compatível com PostgreSQL |
-| Machine Learning | pandas + scikit-learn (Regressão Linear, Random Forest) |
+| Machine Learning | pandas + scikit-learn (média móvel, Regressão Linear, Random Forest), previsão multipasso sem vazamento |
 | Autenticação | JWT (JSON Web Token) com dois papéis: admin / funcionário |
-| Testes | Pytest (16 testes automatizados no backend) |
+| Testes | Pytest (31 testes automatizados no backend) |
 
-Consulte `docs/ARQUITETURA.md` para o detalhamento da arquitetura, modelo de
-dados e do pipeline de Machine Learning, e `docs/ARTIGO_CIENTIFICO.md` para a
-estrutura sugerida do artigo/TCC.
+Consulte `docs/ARQUITETURA.md` (arquitetura, dados e pipeline de ML), `docs/EXPERIMENTO.md`
+(como reproduzir os experimentos e as tabelas/figuras do artigo) e `docs/ROTEIRO_DEMONSTRACAO.md`
+(demonstração ponta a ponta).
 
 ---
 
 ## 2. Como executar
 
 **Caminho mais simples (só precisa de Python):** veja o guia ilustrado em
-[`INSTALACAO.md`](INSTALACAO.md). Resumo: instale o Python 3.12 e dê duplo clique em
+[`INSTALACAO.md`](INSTALACAO.md). Resumo: instale o Python 3.10–3.13 e dê duplo clique em
 `iniciar-windows.bat` (Mac/Linux: `./iniciar.sh`). A interface já vem compilada em
 `frontend/dist`, então não é preciso instalar Node.js.
 
@@ -39,7 +39,9 @@ Outras formas, também descritas em `INSTALACAO.md`:
 - **Modo desenvolvedor:** backend com `uvicorn` e frontend com `npm run dev`.
 
 Na primeira execução, o banco é populado automaticamente com dados de demonstração
-(16 produtos, 150 dias de vendas simuladas, previsões e alertas).
+(16 produtos, 150 dias de vendas simuladas, previsões e alertas). Para voltar a esses dados,
+feche o sistema, apague `backend/estoque_ia.db` e inicie de novo (necessário também após atualizar o código,
+pois o esquema do banco ganhou colunas e tabelas novas).
 
 ---
 
@@ -61,9 +63,10 @@ cd backend
 pytest app/tests/ -v
 ```
 
-16 testes cobrindo autenticação, permissões, regras de venda/estoque e o
-módulo de Machine Learning (feature engineering, os três modelos de previsão
-e a seleção automática do melhor modelo).
+31 testes cobrindo autenticação, permissões, regras de venda/estoque, ausência de
+vazamento nas variáveis, previsão multipasso, seleção aninhada, fórmulas de reposição
+(prazo de entrega, estoque de segurança), o ciclo completo cadastro → venda → previsão →
+alerta → pedido → recebimento e a persistência após reiniciar.
 
 ---
 
@@ -77,6 +80,26 @@ na tela *Previsão & Reposição*, ou chame diretamente a API:
 curl -X POST "http://localhost:8000/previsoes/gerar?horizonte_dias=30" \
      -H "Authorization: Bearer SEU_TOKEN"
 ```
+
+---
+
+## 5.1 Funcionalidades de reposição
+
+- **Prazo de entrega** por produto (cadastro) → estoque de segurança por item (`z·σ·√L`) e ponto de pedido.
+- **Pedidos de reposição** (`/pedidos`): criados a partir da recomendação; o estoque só sobe ao *receber* o pedido.
+- **Data da venda** opcional ao registrar (permite lançar vendas de dias anteriores; futuro é recusado).
+- Venda sem estoque é recusada; previsão sem vendas devolve erro claro.
+
+## 5.2 Experimentos reproduzíveis
+
+```bash
+cd backend
+pip install -r requirements-experimentos.txt   # matplotlib (scipy já vem do scikit-learn)
+PYTHONPATH=. python -m experimentos.run_avaliacao && PYTHONPATH=. python -m experimentos.analisar_avaliacao
+PYTHONPATH=. python -m experimentos.run_simulacao && PYTHONPATH=. python -m experimentos.analisar_simulacao
+PYTHONPATH=. python -m experimentos.figuras
+```
+Detalhes, sementes e parâmetros em `docs/EXPERIMENTO.md`; saídas em `backend/experimentos/resultados/`.
 
 ---
 
@@ -95,9 +118,11 @@ sistema-estoque-ia/
 │   │   ├── routers/           # rotas da API (produtos, vendas, estoque...)
 │   │   ├── ml/                # módulo de Machine Learning
 │   │   │   ├── features.py    # preparação de dados
-│   │   │   ├── models_ml.py   # os 3 modelos + avaliação (MAE/RMSE/MAPE)
+│   │   │   ├── models_ml.py   # 3 modelos, multipasso, walk-forward, seleção (MAE/RMSE/MAPE/WAPE)
 │   │   │   └── pipeline.py    # orquestra previsão → recomendação → alerta
+│   │   ├── simulacao.py       # gerador de vendas sintéticas (usado pelo seed e pelos experimentos)
 │   │   └── tests/             # testes automatizados (pytest)
+│   ├── experimentos/          # scripts, tabelas brutas e figuras do artigo
 │   ├── requirements.txt         # faixas de versão (funciona em Python 3.10–3.13)
 │   ├── requirements-travado.txt # versões exatas do desenvolvimento original
 │   └── Dockerfile
@@ -112,6 +137,8 @@ sistema-estoque-ia/
 │   └── Dockerfile
 ├── docs/
 │   ├── ARQUITETURA.md
+│   ├── EXPERIMENTO.md
+│   ├── ROTEIRO_DEMONSTRACAO.md
 │   └── ARTIGO_CIENTIFICO.md
 ├── iniciar.py                 # instala e executa tudo com um comando
 ├── iniciar-windows.bat / iniciar.sh
@@ -126,8 +153,8 @@ sistema-estoque-ia/
 As vendas usadas para treinar e demonstrar o módulo de previsão são
 **simuladas** (`backend/app/seed.py`), com tendência, sazonalidade semanal e
 ruído aleatório controlado — não representam vendas reais de nenhuma
-empresa. Isso é intencional e está documentado no próprio código-fonte e em
-`docs/ARTIGO_CIENTIFICO.md`, para preservar a honestidade científica do
+empresa. Isso é intencional e está documentado no próprio código-fonte, em
+`docs/EXPERIMENTO.md` e no artigo, para preservar a honestidade científica do
 trabalho: qualquer métrica de erro (MAE/RMSE/MAPE) apresentada reflete o
 comportamento real dos algoritmos sobre esses dados sintéticos, não um
 resultado validado em produção.

@@ -96,6 +96,8 @@ class Produto(Base):
     estoque_atual = Column(Integer, nullable=False, default=0)
     estoque_minimo = Column(Integer, nullable=False, default=0)
     estoque_maximo = Column(Integer, nullable=False, default=0)
+    # Prazo de fornecimento (lead time): dias entre fazer o pedido e receber a mercadoria
+    prazo_entrega_dias = Column(Integer, nullable=False, default=3)
     ativo = Column(Boolean, default=True)
     criado_em = Column(DateTime, default=datetime.utcnow)
 
@@ -106,6 +108,7 @@ class Produto(Base):
     previsoes = relationship("Previsao", back_populates="produto")
     recomendacoes = relationship("Recomendacao", back_populates="produto")
     alertas = relationship("Alerta", back_populates="produto")
+    pedidos = relationship("PedidoReposicao", back_populates="produto")
 
 
 class Venda(Base):
@@ -158,6 +161,9 @@ class Previsao(Base):
     mae = Column(Float, nullable=True)
     rmse = Column(Float, nullable=True)
     mape = Column(Float, nullable=True)
+    wape = Column(Float, nullable=True)            # erro percentual ponderado (robusto a zeros)
+    mae_validacao = Column(Float, nullable=True)   # critério da seleção (origens de validação)
+    avaliacao_aninhada = Column(Boolean, default=False)  # validação e teste separados?
     melhor_modelo = Column(Boolean, default=False)
     gerado_em = Column(DateTime, default=datetime.utcnow)
 
@@ -177,6 +183,10 @@ class Recomendacao(Base):
     dias_ate_ruptura = Column(Float, nullable=True)
     risco = Column(Enum(NivelRisco), nullable=False)
     quantidade_recomendada = Column(Integer, nullable=False)
+    prazo_entrega_dias = Column(Integer, nullable=False, default=3)
+    ponto_de_pedido = Column(Integer, nullable=False, default=0)   # demanda no prazo + segurança
+    desvio_demanda = Column(Float, nullable=True)                  # desvio-padrão diário recente
+    nivel_servico = Column(Float, nullable=False, default=0.95)
     gerado_em = Column(DateTime, default=datetime.utcnow)
 
     produto = relationship("Produto", back_populates="recomendacoes")
@@ -194,3 +204,25 @@ class Alerta(Base):
     criado_em = Column(DateTime, default=datetime.utcnow, index=True)
 
     produto = relationship("Produto", back_populates="alertas")
+
+
+class StatusPedido(str, enum.Enum):
+    PENDENTE = "pendente"
+    RECEBIDO = "recebido"
+    CANCELADO = "cancelado"
+
+
+class PedidoReposicao(Base):
+    """Pedido de compra ao fornecedor. Ao ser recebido, gera uma entrada de estoque."""
+    __tablename__ = "pedidos_reposicao"
+
+    id = Column(Integer, primary_key=True, index=True)
+    produto_id = Column(Integer, ForeignKey("produtos.id"), nullable=False)
+    recomendacao_id = Column(Integer, ForeignKey("recomendacoes.id"), nullable=True)
+    quantidade = Column(Integer, nullable=False)
+    status = Column(Enum(StatusPedido), nullable=False, default=StatusPedido.PENDENTE)
+    observacao = Column(String(255), nullable=True)
+    criado_em = Column(DateTime, default=datetime.utcnow, index=True)
+    recebido_em = Column(DateTime, nullable=True)
+
+    produto = relationship("Produto", back_populates="pedidos")
