@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, CheckCheck, BellOff } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Check, CheckCheck, BellOff, TrendingUp } from "lucide-react";
 import { api, mensagemDeErro } from "../api/client";
 import type { Alerta } from "../api/types";
 import { PageHeader, Panel, EmptyState, Button, Alert, TableSkeleton } from "../components/ui";
@@ -96,7 +97,7 @@ export default function Alertas() {
           <EmptyState
             icon={<BellOff size={20} />}
             title={apenasNaoLidos ? "Nenhum alerta pendente" : "Nenhum alerta encontrado"}
-            hint="Gere previsões na tela Previsão e reposição para que novos alertas sejam criados."
+            hint="Os alertas aparecem depois que as previsões são geradas. Cadastre vendas e execute a previsão na tela Previsão e reposição."
           />
         ) : (
           <ul className="divide-y divide-line-soft">
@@ -109,11 +110,19 @@ export default function Alertas() {
                     <p className="mt-0.5 text-xs tabular-nums text-faint">{dataHora(a.criado_em)}</p>
                   </div>
                 </div>
-                {!a.lido && (
-                  <Button variant="secondary" size="sm" icon={<Check size={14} />} onClick={() => marcarLido(a.id)}>
-                    Marcar como lido
-                  </Button>
-                )}
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {a.tipo !== "estoque_adequado" && a.tipo !== "baixa_movimentacao" && (
+                    <Link to={`/previsoes?produto=${a.produto_id}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-brand/30 px-3 py-1.5 text-sm font-medium text-brand hover:bg-brand/5">
+                      <TrendingUp size={14} /> Ver previsão e pedir
+                    </Link>
+                  )}
+                  {!a.lido && (
+                    <Button variant="secondary" size="sm" icon={<Check size={14} />} onClick={() => marcarLido(a.id)}>
+                      Marcar como lido
+                    </Button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>

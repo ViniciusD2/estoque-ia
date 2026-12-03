@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { Plus, Trash2, ShoppingCart } from "lucide-react";
 import { api, mensagemDeErro } from "../api/client";
 import type { Produto, Venda } from "../api/types";
@@ -26,6 +27,7 @@ export default function Vendas() {
   const [produtoSelecionado, setProdutoSelecionado] = useState("");
   const [quantidade, setQuantidade] = useState("1");
   const [erro, setErro] = useState<string | null>(null);
+  const [dataVenda, setDataVenda] = useState("");
   const [salvando, setSalvando] = useState(false);
 
   const carregar = useCallback(async () => {
@@ -60,6 +62,7 @@ export default function Vendas() {
     setProdutoSelecionado("");
     setQuantidade("1");
     setErro(null);
+    setDataVenda("");
     setModalAberto(true);
   }
   const fecharModal = useCallback(() => { setModalAberto(false); setCarrinho([]); }, []);
@@ -96,6 +99,8 @@ export default function Vendas() {
     try {
       await api.post("/vendas", {
         itens: carrinho.map((i) => ({ produto_id: i.produto_id, quantidade: i.quantidade })),
+        // Data opcional (permite lançar vendas de dias anteriores); vazio = agora.
+        ...(dataVenda ? { data_hora: `${dataVenda}T12:00:00` } : {}),
       });
       setModalAberto(false);
       setCarrinho([]);
@@ -115,6 +120,12 @@ export default function Vendas() {
         subtitle="Registro de vendas e histórico. Cada venda baixa o estoque e alimenta a previsão de demanda."
         actions={<Button icon={<Plus size={16} />} onClick={abrirModal}>Registrar venda</Button>}
       />
+
+      <p className="mb-4 text-sm text-muted">
+        Depois de lançar vendas, acompanhe o <Link to="/estoque" className="text-brand hover:underline">estoque</Link> e gere
+        as previsões em <Link to="/previsoes" className="text-brand hover:underline">Previsão e reposição</Link>;
+        os <Link to="/alertas" className="text-brand hover:underline">alertas</Link> levam ao pedido de reposição.
+      </p>
 
       {!carregando && vendas.length > 0 && (
         <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -161,6 +172,11 @@ export default function Vendas() {
 
       {modalAberto && (
         <Modal title="Registrar venda" onClose={fecharModal} size="lg">
+          <div className="mb-4">
+            <Field label="Data da venda" hint="Deixe em branco para registrar agora. Use uma data anterior para lançar vendas de outros dias.">
+              <Input type="date" value={dataVenda} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDataVenda(e.target.value)} />
+            </Field>
+          </div>
           <div className="grid gap-3 sm:grid-cols-[1fr_6rem_auto] sm:items-end">
             <Field label="Produto">
               <Select value={produtoSelecionado} onChange={(e) => setProdutoSelecionado(e.target.value)}>

@@ -23,11 +23,12 @@ interface FormState {
   estoque_atual: string;
   estoque_minimo: string;
   estoque_maximo: string;
+  prazo_entrega_dias: string;
 }
 
 const FORM_VAZIO: FormState = {
   sku: "", nome: "", categoria_id: "", fornecedor_id: "",
-  preco_compra: "", preco_venda: "", estoque_atual: "0", estoque_minimo: "0", estoque_maximo: "0",
+  preco_compra: "", preco_venda: "", estoque_atual: "0", estoque_minimo: "0", estoque_maximo: "0", prazo_entrega_dias: "3",
 };
 
 const FILTROS: { chave: "todos" | SituacaoEstoque; rotulo: string }[] = [
@@ -107,6 +108,7 @@ export default function Produtos() {
       preco_compra: String(p.preco_compra), preco_venda: String(p.preco_venda),
       estoque_atual: String(p.estoque_atual), estoque_minimo: String(p.estoque_minimo),
       estoque_maximo: String(p.estoque_maximo),
+      prazo_entrega_dias: String(p.prazo_entrega_dias ?? 3),
     });
     setErro(null);
     setModalAberto(true);
@@ -131,6 +133,7 @@ export default function Produtos() {
         preco_venda: Number(form.preco_venda),
         estoque_minimo: Number(form.estoque_minimo),
         estoque_maximo: Number(form.estoque_maximo),
+        prazo_entrega_dias: Number(form.prazo_entrega_dias),
       };
       if (form.id) {
         await api.put(`/produtos/${form.id}`, comum);
@@ -298,6 +301,9 @@ export default function Produtos() {
               <Field label="Estoque atual"><Input type="number" min="0" value={form.estoque_atual} disabled={!!form.id} onChange={set("estoque_atual")} required /></Field>
               <Field label="Estoque mínimo"><Input type="number" min="0" value={form.estoque_minimo} onChange={set("estoque_minimo")} required /></Field>
               <Field label="Estoque máximo"><Input type="number" min="0" value={form.estoque_maximo} onChange={set("estoque_maximo")} required /></Field>
+              <Field label="Prazo de entrega (dias)" hint="Tempo entre pedir ao fornecedor e receber. Usado no estoque de segurança e no ponto de pedido.">
+                <Input type="number" min="0" max="180" value={form.prazo_entrega_dias} onChange={set("prazo_entrega_dias")} required />
+              </Field>
             </div>
 
             {form.id && (

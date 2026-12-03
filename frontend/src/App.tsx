@@ -10,6 +10,7 @@ import Estoque from "./pages/Estoque";
 import Previsoes from "./pages/Previsoes";
 import Alertas from "./pages/Alertas";
 import Relatorios from "./pages/Relatorios";
+import Pedidos from "./pages/Pedidos";
 
 function RotaProtegida({ children }: { children: React.ReactNode }) {
   const { usuario } = useAuth();
@@ -38,6 +39,7 @@ export default function App() {
               <Route path="estoque" element={<Estoque />} />
               <Route path="previsoes" element={<Previsoes />} />
               <Route path="alertas" element={<Alertas />} />
+              <Route path="pedidos" element={<Pedidos />} />
               <Route path="relatorios" element={<Relatorios />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />

@@ -30,6 +30,7 @@ export interface Produto {
   estoque_atual: number;
   estoque_minimo: number;
   estoque_maximo: number;
+  prazo_entrega_dias: number;
   ativo: boolean;
   criado_em: string;
 }
@@ -68,6 +69,9 @@ export interface Previsao {
   mae: number | null;
   rmse: number | null;
   mape: number | null;
+  wape: number | null;
+  mae_validacao: number | null;
+  avaliacao_aninhada: boolean;
   melhor_modelo: boolean;
   gerado_em: string;
 }
@@ -82,6 +86,10 @@ export interface Recomendacao {
   dias_ate_ruptura: number | null;
   risco: "baixo" | "medio" | "alto";
   quantidade_recomendada: number;
+  prazo_entrega_dias: number;
+  ponto_de_pedido: number;
+  desvio_demanda: number | null;
+  nivel_servico: number;
   gerado_em: string;
 }
 
@@ -106,4 +114,15 @@ export interface DashboardResumo {
   produtos_mais_vendidos: { produto_id: number; nome: string; total_vendido: number }[];
   produtos_menos_vendidos: { produto_id: number; nome: string; total_vendido: number }[];
   alertas_recentes: Alerta[];
+}
+
+export interface Pedido {
+  id: number;
+  produto_id: number;
+  recomendacao_id: number | null;
+  quantidade: number;
+  status: "pendente" | "recebido" | "cancelado";
+  observacao: string | null;
+  criado_em: string;
+  recebido_em: string | null;
 }

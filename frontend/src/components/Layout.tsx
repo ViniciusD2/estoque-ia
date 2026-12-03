@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, Package, ShoppingCart, ArrowLeftRight,
-  TrendingUp, Bell, FileBarChart, LogOut, Menu, X, type LucideIcon,
+  TrendingUp, Bell, ClipboardList, FileBarChart, LogOut, Menu, X, type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../api/client";
@@ -25,6 +25,7 @@ const GRUPOS: { titulo: string; itens: ItemMenu[] }[] = [
     itens: [
       { to: "/previsoes", label: "Previsão e reposição", icon: TrendingUp },
       { to: "/alertas", label: "Alertas", icon: Bell, contador: true },
+      { to: "/pedidos", label: "Pedidos de reposição", icon: ClipboardList },
     ],
   },
   {
